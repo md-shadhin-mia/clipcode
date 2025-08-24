@@ -1,0 +1,177 @@
+import pyperclip
+import os
+import re
+import uuid
+import mimetypes
+import subprocess
+import sys
+
+def get_clipboard_text():
+    """Get text from clipboard"""
+    try:
+        return pyperclip.paste()
+    except Exception as e:
+        print(f"Error accessing clipboard: {e}")
+        return None
+
+def extract_code_blocks(markdown_text):
+    """Extract code blocks from markdown text with their language tags"""
+    # Pattern to match markdown code blocks with language specification
+    pattern = r"```(\w+)?\s*\n(.*?)\n```"
+    code_blocks = re.findall(pattern, markdown_text, re.DOTALL)
+    return code_blocks
+
+def extract_filename_from_first_line(text):
+    """Extract a potential filename from the first line of markdown"""
+    lines = text.split('\n')
+    if lines:
+        first_line = lines[0].strip()
+        # Remove markdown header markers and clean up
+        if first_line.startswith('#'):
+            first_line = re.sub(r'^#+\s*', '', first_line)
+        # Remove invalid filename characters
+        first_line = re.sub(r'[<>:"/\\|?*]', '', first_line)
+        if first_line and '.' in first_line:  # Has an extension
+            return first_line.strip()
+    return None
+
+def generate_filename(extension=None):
+    """Generate a random filename with optional extension"""
+    random_name = str(uuid.uuid4())[:8]
+    if extension:
+        return f"{random_name}.{extension}"
+    return random_name
+
+def get_extension_from_language(language):
+    """Map language to common file extension"""
+    extension_map = {
+        'bash': 'sh',
+        'shell': 'sh',
+        'javascript': 'js',
+        'js': 'js',
+        'typescript': 'ts',
+        'ts': 'ts',
+        'tsx': 'tsx',
+        'jsx': 'jsx',
+        'python': 'py',
+        'py': 'py',
+        'html': 'html',
+        'css': 'css',
+        'json': 'json',
+        'markdown': 'md',
+        'md': 'md',
+        'text': 'txt',
+        'java': 'java',
+        'cpp': 'cpp',
+        'c': 'c',
+        'php': 'php',
+        'ruby': 'rb',
+        'go': 'go',
+        'rust': 'rs',
+        'sql': 'sql',
+        'swift': 'swift',
+        'kotlin': 'kt',
+    }
+    return extension_map.get(language.lower(), 'txt')
+
+def save_code_to_file(code, language=None, filename=None):
+    """Save code to a file with appropriate name"""
+    if not filename:
+        extension = get_extension_from_language(language) if language else 'txt'
+        filename = generate_filename(extension)
+    
+    # Ensure filename is safe
+    filename = re.sub(r'[<>:"/\\|?*]', '', filename)
+    
+    # Check if file already exists and modify name if needed
+    base, ext = os.path.splitext(filename)
+    counter = 1
+    original_filename = filename
+    
+    while os.path.exists(filename):
+        filename = f"{base}_{counter}{ext}"
+        counter += 1
+    
+    try:
+        with open(filename, 'w', encoding='utf-8') as f:
+            f.write(code)
+        print(f"Saved code to: {filename}")
+        return filename, language
+    except Exception as e:
+        print(f"Error saving file {filename}: {e}")
+        return None, None
+
+def ask_to_execute_bash(filename):
+    """Ask user if they want to execute a bash script"""
+    response = input(f"Do you want to execute the bash script '{filename}'? (y/N): ").strip().lower()
+    if response == 'y' or response == 'yes':
+        try:
+            # Make the file executable (Unix-like systems)
+            if os.name != 'nt':  # Not Windows
+                os.chmod(filename, 0o755)
+            
+            # Execute the script
+            print(f"Executing: {filename}")
+            result = subprocess.run([filename] if os.name != 'nt' else ['bash', filename], 
+                                  capture_output=True, text=True)
+            
+            if result.returncode == 0:
+                print("Execution successful!")
+                print("Output:", result.stdout)
+            else:
+                print("Execution failed!")
+                print("Error:", result.stderr)
+                
+        except Exception as e:
+            print(f"Error executing script: {e}")
+    else:
+        print("Execution skipped.")
+
+def main():
+    print("Clipboard Code Extractor")
+    print("=======================")
+    
+    # Get text from clipboard
+    clipboard_text = get_clipboard_text()
+    if not clipboard_text:
+        print("No text found in clipboard or unable to access clipboard.")
+        return
+    
+    # Extract filename from first line if available
+    first_line_filename = extract_filename_from_first_line(clipboard_text)
+    
+    # Extract code blocks from markdown with their languages
+    code_blocks = extract_code_blocks(clipboard_text)
+    
+    if not code_blocks:
+        print("No code blocks found in the clipboard text.")
+        return
+    
+    print(f"Found {len(code_blocks)} code block(s).")
+    
+    # Save each code block to a separate file
+    saved_files = []
+    for i, (language, code) in enumerate(code_blocks):
+        # Use first line filename only for the first code block
+        filename = first_line_filename if i == 0 and first_line_filename else None
+        saved_file, lang = save_code_to_file(code, language, filename)
+        if saved_file:
+            saved_files.append((saved_file, lang))
+    
+    print(f"\nSuccessfully saved {len(saved_files)} file(s).")
+    
+    # Check for bash scripts to execute
+    for filename, language in saved_files:
+        if language and language.lower() in ['bash', 'shell']:
+            ask_to_execute_bash(filename)
+
+if __name__ == "__main__":
+    # Check if pyperclip is installed, if not, install it
+    try:
+        import pyperclip
+    except ImportError:
+        print("pyperclip module not found. Installing it now...")
+        subprocess.check_call([sys.executable, "-m", "pip", "install", "pyperclip"])
+        import pyperclip
+    
+    main()
